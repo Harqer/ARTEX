@@ -19,13 +19,13 @@ BUILD_REVISION=""
 # set_env replaces KEY=... in .env (or appends it) without touching other lines.
 set_env(){
   local key="$1" value="$2" tmp
-  tmp="$(mktemp)"
+  tmp="$(mktemp .env.tmp.XXXXXX)"
   awk -v k="$key" -v v="$value" '
     $0 ~ "^" k "=" { print k "=" v; found=1; next }
     { print }
     END { if (!found) print k "=" v }
   ' .env > "$tmp"
-  chmod --reference=.env "$tmp" 2>/dev/null || true
+  chmod 600 "$tmp"
   mv "$tmp" .env
 }
 
@@ -40,6 +40,8 @@ stamp_version(){
   BUILD_VERSION="$(git describe --tags --always --dirty 2>/dev/null || git rev-parse --short HEAD)"
   BUILD_REVISION="$(git rev-parse HEAD 2>/dev/null || true)"
   if [ -f .env ]; then
+    [ ! -L .env ] || die "refusing symlink .env"
+    chmod 600 .env
     set_env ARTEX_VERSION "$BUILD_VERSION"
     [ -n "$BUILD_REVISION" ] && set_env ARTEX_REVISION "$BUILD_REVISION"
   fi
@@ -72,6 +74,8 @@ update_docker(){
   docker buildx version >/dev/null 2>&1 \
     || die "docker buildx not detected; the image build needs it (see the Docker section of the README)"
   [ -f .env ] || die ".env not found; run ./install.sh first to complete the initial deployment"
+  [ ! -L .env ] || die "refusing symlink .env"
+  chmod 600 .env
 
   # Touch only artex: postgres is pinned to 16-alpine and does not need upgrading along
   # (pulling it wastes bandwidth, and a major version bump risks compatibility). artex
