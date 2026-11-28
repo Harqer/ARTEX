@@ -19,3 +19,13 @@ bench/.env
 bench/scheduler.py
 bench/entrypoint_v2.sh
 bench/seed_v2.sh
+# Runtime secrets and local artifacts must never enter the Docker build context.
+/secret.key
+/.env.*
+!/.env.example
+/.env.tmp.*
+/config.json.*
+/artex.new
+/artex.old
+/artex.failed
+/dist

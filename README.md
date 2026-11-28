@@ -51,7 +51,7 @@ justify it, and every autonomous action passes through scope rules, approval gat
 ```bash
 git clone https://github.com/BaaRai/ARTEX.git
 cd ARTEX
-cp .env.example .env            # set POSTGRES_PASSWORD (and optionally an LLM key)
+(umask 077; cp .env.example .env) # set POSTGRES_PASSWORD (and optionally an LLM key)
 docker compose up -d --build    # builds from this checkout, starts PostgreSQL
 ```
 
@@ -348,7 +348,7 @@ cd ARTEX
 ./install.sh
 ```
 
-The script detects or installs Docker, then offers **① all-Docker** (writes `.env`, runs
+The script requires an existing Docker installation for Docker mode, then offers **① all-Docker** (writes `.env`, runs
 `docker compose up -d --build`) or **② local build and run** (generates `config.json`, builds the
 embedded binary, starts it).
 
@@ -366,7 +366,7 @@ Build from a checkout with Docker Compose:
 ```bash
 git clone https://github.com/BaaRai/ARTEX.git
 cd ARTEX
-cp .env.example .env            # set POSTGRES_PASSWORD, optionally ANTHROPIC_API_KEY
+(umask 077; cp .env.example .env) # set POSTGRES_PASSWORD, optionally ANTHROPIC_API_KEY
 docker compose up -d --build
 # → http://localhost:8787
 ```
@@ -393,7 +393,8 @@ Set the `ARTEX_PG_*` variables below. The example uses Docker Desktop's
 the reachable hostname of your database server.
 
 ```bash
-docker pull ghcr.io/baarai/artex:latest
+export ARTEX_IMAGE_SHA256="<verified release manifest digest without sha256:>"
+docker pull "ghcr.io/baarai/artex@sha256:${ARTEX_IMAGE_SHA256:?}"
 
 mkdir -p data keys
 docker run -d --name artex \
@@ -409,7 +410,7 @@ docker run -d --name artex \
   -e ARTEX_JWT_KEY_DIR=/app/keys \
   -v "$PWD/data:/app/data" \
   -v "$PWD/keys:/app/keys" \
-  ghcr.io/baarai/artex:latest
+  "ghcr.io/baarai/artex@sha256:${ARTEX_IMAGE_SHA256:?}"
 # → http://localhost:8787  (docker logs artex | grep "Setup token")
 ```
 
@@ -433,7 +434,7 @@ the file and `.env.example` once:
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/BaaRai/ARTEX/main/docker-compose.ghcr.yml
 curl -fsSLO https://raw.githubusercontent.com/BaaRai/ARTEX/main/.env.example
-cp .env.example .env            # set POSTGRES_PASSWORD, optionally an LLM key
+(umask 077; cp .env.example .env) # set POSTGRES_PASSWORD, optionally an LLM key
 docker compose -f docker-compose.ghcr.yml pull
 docker compose -f docker-compose.ghcr.yml up -d
 # → http://localhost:8787  (docker compose -f docker-compose.ghcr.yml logs artex | grep "Setup token")
@@ -446,7 +447,7 @@ docker compose -f docker-compose.ghcr.yml pull
 docker compose -f docker-compose.ghcr.yml up -d
 ```
 
-Pin a version with `ARTEX_IMAGE_TAG=v0.7.1` in `.env` (or `0.7.1`); unset uses `latest`. To use
+Set `ARTEX_IMAGE_SHA256` in `.env` to the independently verified release manifest digest (64 hex characters, without `sha256:`); there is no mutable-tag fallback. Set it before the first pull and change it deliberately before an update. To use
 custom skills, copy them into a host directory and add `- ./skills:/app/skills` to the `artex`
 volumes, which overrides the built-in `/app/skills`.
 
@@ -514,7 +515,7 @@ Download the zip for your platform from [Releases](https://github.com/BaaRai/ART
 contains `artex`, `start.sh` (`start.bat` on Windows), `skills/` and `config.example.json`:
 
 ```bash
-cp config.example.json config.json   # fill in the database connection
+(umask 077; cp config.example.json config.json) # fill in the database connection
 ./start.sh                           # → http://localhost:8787
 ```
 
@@ -712,7 +713,7 @@ service, the `depends_on` block, and the `pgdata` volume from `docker-compose.ym
 ```yaml
 services:
   artex:
-    image: ghcr.io/baarai/artex:latest
+    image: ghcr.io/baarai/artex@sha256:${ARTEX_IMAGE_SHA256:?Set a verified release digest}
     security_opt:
       - "no-new-privileges:true"
     environment:
@@ -947,9 +948,8 @@ docker compose up -d artex
 docker image prune -f            # optional
 ```
 
-If running the prebuilt `ghcr.io/baarai/artex` container directly, pull the new tag (`docker pull
-ghcr.io/baarai/artex:latest` or a pinned `:v<version>`) and recreate the container with the same
-`/app/data` and `/app/keys` mounts. If you run the prebuilt Compose stack, the update is:
+If running the prebuilt `ghcr.io/baarai/artex` container directly, verify the new release manifest digest and pull by that digest (not a tag), then recreate the container with the same
+`/app/data` and `/app/keys` mounts. If you run the prebuilt Compose stack, update `ARTEX_IMAGE_SHA256` in `.env` to the verified new digest first:
 
 ```bash
 docker compose -f docker-compose.ghcr.yml pull
