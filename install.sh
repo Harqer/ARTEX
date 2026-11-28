@@ -17,13 +17,13 @@ BUILD_REVISION=""
 # set_env replaces KEY=... in .env (or appends it) without touching other lines.
 set_env(){
   local key="$1" value="$2" tmp
-  tmp="$(mktemp)"
+  tmp="$(mktemp .env.tmp.XXXXXX)"
   awk -v k="$key" -v v="$value" '
     $0 ~ "^" k "=" { print k "=" v; found=1; next }
     { print }
     END { if (!found) print k "=" v }
   ' .env > "$tmp"
-  chmod --reference=.env "$tmp" 2>/dev/null || true
+  chmod 600 "$tmp"
   mv "$tmp" .env
 }
 
@@ -54,78 +54,11 @@ json_str(){
 # sed_repl escapes $1 for the replacement side of s|...|...|: \, | and &.
 sed_repl(){ printf '%s' "$1" | sed 's/[\\|&]/\\&/g'; }
 
-# ── docker environment check / auto-install ───────────────────
+# Docker installation changes host privileges. Do not execute a remote bootstrap script
+# or modify group membership from this installer.
 ensure_docker(){
-  if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then
-    ok "docker and docker compose detected"; return
-  fi
-  warn "docker / docker compose not detected"
-  case "$(uname -s)" in
-    Linux)
-      if [ "$(ask 'Install Docker automatically? (y/n)' y)" = y ]; then
-        install_docker_linux
-        sudo usermod -aG docker "$USER" || true
-        docker compose version >/dev/null 2>&1 || sudo docker compose version >/dev/null 2>&1 \
-          || die "docker installed but 'docker compose' is unavailable; install the compose v2 plugin and retry"
-        ok "Docker installed (re-login required for the group change to take effect)"
-      else
-        die "please install docker yourself and retry"
-      fi ;;
-    Darwin) die "on macOS please install Docker Desktop: https://www.docker.com/products/docker-desktop/" ;;
-    *)      die "please install docker yourself and retry" ;;
-  esac
-}
-
-# install_docker_linux uses get.docker.com only on the distros it supports. That
-# script keys its repo URL off /etc/os-release ID + codename, so on derivatives
-# such as Kali it writes a repo for a nonexistent release (debian kali-rolling)
-# and leaves apt broken. Other apt-based distros get the distro's own packages.
-install_docker_linux(){
-  local id="" id_like=""
-  if [ -r /etc/os-release ]; then
-    id="$(. /etc/os-release && echo "${ID:-}")"
-    id_like="$(. /etc/os-release && echo "${ID_LIKE:-}")"
-  fi
-  case "$id" in
-    ubuntu|debian|raspbian|centos|fedora|rhel|sles)
-      curl -fsSL https://get.docker.com | sh
-      return ;;
-  esac
-  command -v apt-get >/dev/null 2>&1 \
-    || die "automatic Docker install is not supported on '${id:-unknown}'; please install docker + the compose plugin yourself and retry"
-  info "'${id:-unknown}' (like: ${id_like:-n/a}) is not supported by get.docker.com; installing from the distro's apt repos"
-  # Drop a broken repo left by an earlier get.docker.com run (it fails every apt update).
-  # Match the URI and the distro id anywhere in the file: in a one-line .list entry
-  # they share a line, but in a deb822 .sources file the URIs and Suites fields are
-  # on separate lines. -w keeps "kali" matching inside "kali-rolling".
-  local f
-  for f in /etc/apt/sources.list.d/docker.list /etc/apt/sources.list.d/docker.sources; do
-    if [ -n "$id" ] && [ -f "$f" ] \
-      && grep -qF "download.docker.com/linux/debian" "$f" 2>/dev/null \
-      && grep -qwF "$id" "$f" 2>/dev/null; then
-      warn "removing broken Docker repo $f"
-      sudo rm -f "$f"
-    fi
-  done
-  sudo apt-get update
-  sudo apt-get install -y docker.io
-  # The compose v2 package name varies across Debian derivatives; take the first that exists.
-  local p
-  for p in docker-compose-plugin docker-compose-v2 docker-compose; do
-    if apt-cache madison "$p" 2>/dev/null | grep -q .; then
-      sudo apt-get install -y "$p" && break
-    fi
-  done
-  # docker.io only suggests buildx on some releases, and the image build needs it.
-  for p in docker-buildx-plugin docker-buildx; do
-    if apt-cache madison "$p" 2>/dev/null | grep -q .; then
-      sudo apt-get install -y "$p" && break
-    fi
-  done
-  # Kali (and some others) don't start services on package install.
-  if command -v systemctl >/dev/null 2>&1; then
-    sudo systemctl enable --now docker || true
-  fi
+  command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1 \
+    || die "Install Docker and Compose from your OS's signed package repository first (https://docs.docker.com/engine/install/). Consider rootless Docker."
 }
 
 # The Dockerfile uses --platform=$BUILDPLATFORM, which needs BuildKit. Without the
@@ -143,8 +76,10 @@ ensure_buildx(){
 install_docker(){
   ensure_docker
   ensure_buildx
+  [ ! -L .env ] || die "refusing symlink .env"
   if [ ! -f .env ]; then
-    cp .env.example .env 2>/dev/null || true
+    (umask 077; cp .env.example .env)
+    chmod 600 .env
     local pw key
     pw="$(ask 'Postgres password (press Enter to generate randomly)' "$(rand)")"
     key="$(ask 'ANTHROPIC_API_KEY (may be empty, configure later in the UI)' '')"
@@ -153,6 +88,7 @@ install_docker(){
     rm -f .env.bak
     ok ".env generated (POSTGRES_PASSWORD set)"
   else
+    chmod 600 .env
     info "reusing existing .env"
   fi
   stamp_version
@@ -173,7 +109,7 @@ install_local(){
       local pw; pw="$(ask 'Postgres password (press Enter for random)' "$(rand)")"
       docker run -d --name artex-pg -p 127.0.0.1:5432:5432 \
         -e POSTGRES_USER=artex -e POSTGRES_PASSWORD="$pw" -e POSTGRES_DB=artex \
-        -v artex-pg:/var/lib/postgresql/data postgres:16-alpine
+        -v artex-pg:/var/lib/postgresql/data postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
       DB_HOST=127.0.0.1 DB_PORT=5432 DB_USER=artex DB_PASS="$pw" DB_NAME=artex DB_SSL=disable ;;
     *)
       DB_HOST="$(ask 'Database host' 127.0.0.1)"
@@ -186,7 +122,9 @@ install_local(){
 
   # generate config.json (string values JSON-escaped: a password may contain " or \)
   case "$DB_PORT" in (*[!0-9]*|'') die "port must be a number: $DB_PORT" ;; esac
-  cat > config.json <<JSON
+  [ ! -L config.json ] || die "refusing symlink config.json"
+  if [ -e config.json ]; then chmod 600 config.json; fi
+  (umask 077; cat > config.json <<JSON
 {
   "database": {
     "host": $(json_str "$DB_HOST"),
@@ -198,6 +136,7 @@ install_local(){
   }
 }
 JSON
+  )
   ok "config.json generated"
 
   # go environment check
