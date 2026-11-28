@@ -8,17 +8,19 @@
 # GHCR publish step, so the pull above fails with "denied" until then. Use
 # `docker compose up -d --build` with docker-compose.yml in the meantime.
 #
-# Set POSTGRES_PASSWORD in .env. Pin the image with ARTEX_IMAGE_TAG=v0.7.1 in
-# .env; unset uses latest. The image carries the built-in /app/skills; this file
+# Set POSTGRES_PASSWORD and ARTEX_IMAGE_SHA256 (verified release manifest digest,
+# 64 hex characters without the sha256: prefix) in .env. No mutable-tag fallback.
+# The image carries the built-in /app/skills; this file
 # does not mount a host skills/ directory. To use custom skills, copy them into a
 # host directory and add `- ./skills:/app/skills` to the artex volumes.
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-artex}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Please set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: ${POSTGRES_DB:-artex}
+      POSTGRES_HOST_AUTH_METHOD: scram-sha-256
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -29,7 +31,7 @@ services:
     restart: unless-stopped
 
   artex:
-    image: ghcr.io/baarai/artex:${ARTEX_IMAGE_TAG:-latest}
+    image: ghcr.io/baarai/artex@sha256:${ARTEX_IMAGE_SHA256:?Set ARTEX_IMAGE_SHA256 to a verified release manifest digest}
     # Agent processes run as an unprivileged executor (-exec-uid): no setuid program
     # or file capability may raise them back to root.
     security_opt:
