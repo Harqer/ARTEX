@@ -28,8 +28,7 @@ cd ARTEX
 ./install.sh
 ```
 
-Choose **1) all-Docker**. The script creates `.env`, starts the stack and prints the URL. It can
-also install Docker on supported Linux distributions.
+Choose **1) all-Docker**. The script creates `.env`, starts the stack and prints the URL. Docker must already be installed using a trusted, signed package source.
 
 Open <http://localhost:8787>. On the first visit, `/setup` asks for the one-time setup token printed
 at startup:
@@ -43,7 +42,7 @@ docker compose logs artex | grep "Setup token"
 ```bash
 git clone https://github.com/BaaRai/ARTEX.git
 cd ARTEX
-cp .env.example .env            # set POSTGRES_PASSWORD, optionally an LLM key
+(umask 077; cp .env.example .env) # set POSTGRES_PASSWORD, optionally an LLM key
 docker compose up -d --build
 docker compose logs artex | grep "Setup token"
 ```
