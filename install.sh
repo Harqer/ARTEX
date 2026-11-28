@@ -38,6 +38,8 @@ stamp_version(){
   BUILD_VERSION="$(git describe --tags --always --dirty 2>/dev/null || git rev-parse --short HEAD)"
   BUILD_REVISION="$(git rev-parse HEAD 2>/dev/null || true)"
   if [ -f .env ]; then
+    [ ! -L .env ] || die "refusing symlink .env"
+    chmod 600 .env
     set_env ARTEX_VERSION "$BUILD_VERSION"
     [ -n "$BUILD_REVISION" ] && set_env ARTEX_REVISION "$BUILD_REVISION"
   fi
